@@ -1,14 +1,18 @@
 // Boot and the one loop: input is read every frame, the world advances in fixed
-// 1/60 s steps (several in a slow frame, none in a fast one), and the renderer
-// paints what is there. The game moves between five screens: title, play, paused,
-// game over and sector charted.
+// 1/60 s steps (several in a slow frame, none in a fast one), the effects step
+// beside it, and the renderer paints what is there. The game moves between five
+// screens: title (an attract patrol over the live sector), play, paused, game
+// over and sector charted.
 //
 // ?seed=N fixes the sector. ?shot=title|survey|discovery|charted (with &seed=N)
 // stages that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_ANOMALY, EVENT_DOCK, EVENT_HARVEST, EVENT_HIT, EVENT_LOSE, EVENT_SCAN, EVENT_WIN } from './world.js';
+import {
+  createWorld, EVENT_ANOMALY, EVENT_DOCK, EVENT_HARVEST, EVENT_HIT, EVENT_LOSE,
+  EVENT_SCAN, EVENT_SELL, EVENT_STORM, EVENT_WIN,
+} from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { createSound } from './sound.js';
@@ -25,7 +29,7 @@ const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
+const renderer = createRenderer(canvas, createRandom(seed ^ 0x9e3779b9));
 const sound = createSound();
 
 function readBest() {
@@ -45,7 +49,7 @@ function saveBest(value) {
 }
 
 function runShot(name) {
-  const scene = stageShot(name, world);
+  const scene = stageShot(name, world, renderer.stepFx);
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best, null);
@@ -69,12 +73,17 @@ function runGame() {
     status.textContent = message;
   }
 
+  function lastLogText() {
+    const entry = world.state.log[world.state.log.length - 1];
+    return entry ? entry.text : '';
+  }
+
   function startGame() {
     world.reset();
     navTarget = null;
     accumulator = 0;
     screen = SCREEN_PLAY;
-    announce('Playing. Chart all six worlds, then dock at Vela Gate.');
+    announce('Playing. Chart all eight worlds, then dock at Vela Gate.');
   }
 
   function endGame(won) {
@@ -102,7 +111,8 @@ function runGame() {
 
   function step() {
     if (screen === SCREEN_TITLE) {
-      world.step(STEP, { turn: 0, thrust: 0, reverse: 0, boost: 0, scan: false, harvest: false }, null, true);
+      world.step(STEP, world.attractControl(), null, true);
+      renderer.stepFx(STEP, world.state);
       return;
     }
     const control = {
@@ -114,16 +124,22 @@ function runGame() {
       harvest: input.harvestHeld(),
     };
     const events = world.step(STEP, control, navTarget, false);
+    renderer.stepFx(STEP, world.state);
     if (events & EVENT_SCAN) {
       sound.scan();
-      announce(world.state.log[world.state.log.length - 1] ?? '');
+      announce(lastLogText());
     }
     if (events & EVENT_ANOMALY) {
       sound.anomaly();
-      announce(world.state.log[world.state.log.length - 1] ?? '');
+      announce(lastLogText());
     }
     if (events & EVENT_HARVEST) sound.harvest();
+    if (events & EVENT_SELL) sound.sell();
     if (events & EVENT_DOCK) sound.dock();
+    if (events & EVENT_STORM) {
+      sound.storm();
+      announce(lastLogText());
+    }
     if (events & EVENT_HIT) announce('Hull scrape.');
     if (events & EVENT_WIN) {
       sound.win();

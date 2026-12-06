@@ -41,6 +41,11 @@ export function createSound() {
   return {
     scan: () => blip(660, 0.25, 990),
     harvest: () => blip(520, 0.12, 700),
+    sell: () => {
+      blip(784, 0.14, 784);
+      setTimeout(() => blip(1046, 0.2, 1046), 90);
+    },
+    storm: () => blip(196, 0.5, 147),
     anomaly: () => {
       blip(440, 0.3, 880);
       setTimeout(() => blip(880, 0.35, 1320), 120);
